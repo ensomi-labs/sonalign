@@ -17,7 +17,8 @@ not a song-identification service or an audio playback engine. Its reference and
 query features must come from the same extractor configuration.
 
 The library originated in Pulsefield, but has no dependency on the Pulsefield app,
-Swift runtime, Apple Accelerate or a network service. It is MIT licensed.
+Swift runtime, Apple Accelerate or a network service. It is licensed under the
+Apache License, Version 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
 
 ## Rust
 
@@ -91,7 +92,7 @@ use NaN as described in the header. An internal unwinding panic poisons the hand
 
 The macOS shared library uses `@rpath/libsonalign.dylib`; an application must embed
 it and supply an appropriate runtime search path (for example,
-`@executable_path/lib`). Binary ZIPs include the MIT license and dependency notices.
+`@executable_path/lib`). Binary ZIPs include the Apache-2.0 license, `NOTICE`, and dependency notices.
 
 ## Signal and timing contract
 

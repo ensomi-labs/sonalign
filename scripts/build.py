@@ -41,6 +41,7 @@ def reset_directory(path: Path) -> None:
 def archive(directory: Path) -> Path:
     """Keep the root directory; normalize ZIP metadata for a stable checksum."""
     shutil.copy2(ROOT / "LICENSE", directory / "LICENSE")
+    shutil.copy2(ROOT / "NOTICE", directory / "NOTICE")
     dependency_notices(directory)
     destination = directory.with_suffix(directory.suffix + ".zip")
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as output:

@@ -4,13 +4,13 @@ version = "0.2.0"
 edition = "2021"
 rust-version = "1.88"
 description = "Known-audio alignment and streaming position tracking from spectral features"
-license = "MIT"
+license = "Apache-2.0"
 repository = "https://github.com/ensomi-labs/sonalign"
 homepage = "https://github.com/ensomi-labs/sonalign"
 readme = "README.md"
 keywords = ["audio", "alignment", "synchronization", "dsp", "streaming"]
 categories = ["multimedia::audio", "algorithms"]
-include = ["/src/**", "/tests/**", "/include/**", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md"]
+include = ["/src/**", "/tests/**", "/include/**", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/NOTICE", "/README.md"]
 
 [lib]
 crate-type = ["rlib", "staticlib", "cdylib"]

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ensomi Labs
+
 use crate::{FeatureFrame, FeatureWindow};
 
 /// A candidate maps capture time to reference time by adding `offset_ms`.

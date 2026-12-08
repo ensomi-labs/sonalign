@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ensomi Labs
+
 //! Known-track alignment over streaming PCEN spectral features.
 //!
 //! This first portable core implements the Swift V2 matcher and lock state

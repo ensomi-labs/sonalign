@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ensomi Labs
+
 /// One PCEN spectral frame. Both streams must use the same feature extraction settings.
 public struct FeatureFrame: Equatable, Sendable {
     /// Analysis-window end in recorded audio time, in milliseconds.

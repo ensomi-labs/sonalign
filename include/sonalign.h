@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ensomi Labs
+
 #ifndef SONALIGN_H
 #define SONALIGN_H
 #include <stddef.h>

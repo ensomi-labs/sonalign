@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ensomi Labs
+
 use serde::{Deserialize, Serialize};
 
 /// The feature timestamp is the end of its analysis window, in recorded audio time.

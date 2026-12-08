@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ensomi Labs
+
 import SonalignFFI
 
 public enum AlignmentState: UInt32, Sendable {

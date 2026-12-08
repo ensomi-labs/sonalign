@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ensomi Labs
+
 use crate::matcher::{MatchResult, SpectralMatcher};
 use crate::types::{
     CandidateDiagnostics, Configuration, Diagnostics, Estimate, FeatureFrame, FeatureWindow,

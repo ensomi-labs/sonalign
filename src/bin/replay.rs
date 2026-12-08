@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ensomi Labs
+
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sonalign::{Configuration, Engine, FeatureFrame, FeatureWindow};

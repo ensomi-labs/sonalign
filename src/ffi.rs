@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Ensomi Labs
+
 //! Versioned C ABI for a single worker-owned engine. See include/sonalign.h.
 //! Buffers are borrowed only for the duration of a call and copied into Rust.
 //! Callers must provide valid, aligned pointers of the declared lengths. Calls
