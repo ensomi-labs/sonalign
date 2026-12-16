@@ -1,0 +1,91 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            os: ubuntu-latest
+            build-mode: none
+          - language: c-cpp
+            os: ubuntu-latest
+            build-mode: none
+          - language: python
+            os: ubuntu-latest
+            build-mode: none
+          - language: rust
+            os: ubuntu-latest
+            build-mode: none
+          - language: swift
+            os: macos-15
+            build-mode: manual
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Detect macOS and Xcode toolchain version
+        if: matrix.language == 'swift'
+        id: xcode-env
+        run: echo "key=$(sw_vers -buildVersion)-$(xcodebuild -version | tr '\n ' '_')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache CodeQL macOS tracer copy-root
+        if: matrix.language == 'swift'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/codeql-copy-root
+          key: ${{ runner.os }}-${{ runner.arch }}-codeql-copy-root-v1-${{ steps.xcode-env.outputs.key }}
+
+      - name: Cache SwiftPM dependencies
+        if: matrix.language == 'swift'
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-${{ runner.arch }}-codeql-swiftpm-v1-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-codeql-swiftpm-v1-
+
+      - name: Resolve Swift dependencies
+        if: matrix.language == 'swift'
+        run: |
+          mkdir -p "$HOME/.cache/codeql-copy-root"
+          swift package --scratch-path "$RUNNER_TEMP/swift-build" --disable-sandbox resolve
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build Swift package
+        if: matrix.language == 'swift'
+        env:
+          SEMMLE_COPY_EXECUTABLES_ROOT: /Users/runner/.cache/codeql-copy-root
+        run: swift build --scratch-path "$RUNNER_TEMP/swift-build" --disable-sandbox --disable-index-store
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
