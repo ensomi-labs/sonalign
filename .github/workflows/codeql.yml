@@ -1,0 +1,182 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            os: ubuntu-latest
+            build-mode: none
+          - language: c-cpp
+            os: ubuntu-latest
+            build-mode: none
+          - language: python
+            os: ubuntu-latest
+            build-mode: none
+          - language: rust
+            os: ubuntu-latest
+            build-mode: none
+          - language: swift
+            os: macos-15
+            build-mode: manual
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Cache SwiftPM dependencies
+        if: matrix.language == 'swift'
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-${{ runner.arch }}-codeql-swiftpm-v1-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-codeql-swiftpm-v1-
+
+      - name: Build Swift package
+        if: matrix.language == 'swift'
+        run: |
+          swift build --scratch-path "$RUNNER_TEMP/swift-build" \
+            --disable-sandbox --disable-index-store \
+            -v -Xswiftc -v > "$RUNNER_TEMP/swift-build.log" 2>&1 || {
+              cat "$RUNNER_TEMP/swift-build.log"
+              exit 1
+            }
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Extract Swift compilation units
+        if: matrix.language == 'swift'
+        shell: /bin/bash --noprofile --norc -eo pipefail {0}
+        env:
+          DYLD_INSERT_LIBRARIES: ""
+          SEMMLE_PRELOAD_libtrace: ""
+          CODEQL_RUNNER: ""
+        run: |
+          /usr/bin/python3 - "$RUNNER_TEMP/swift-build.log" << 'PY'
+          import os, shlex, subprocess, sys
+
+          log_path = sys.argv[1]
+          swift_root = os.environ["CODEQL_EXTRACTOR_SWIFT_ROOT"]
+          platform = os.environ["CODEQL_PLATFORM"]
+          extractor = os.path.join(swift_root, "tools", platform, "extractor")
+          resource_dir = os.path.join(swift_root, "resource-dir", platform)
+
+          UNSUPPORTED_ARGS = [
+              ("-emit-localized-strings", 0),
+              ("-emit-localized-strings-path", 1),
+              ("-stack-check", 0),
+              ("-experimental-skip-non-inlinable-function-bodies-without-types", 0),
+              ("-disable-implicit-swift-modules", 0),
+              ("-explicit-swift-module-map-file", 1),
+          ]
+          UNSUPPORTED_XCC_ARGS = [
+              ("-ivfsstatcache", 1),
+              ("-fno-odr-hash-protocols", 0),
+              ("-fobjc-msgsend-selector-stubs", 0),
+              ("-fstack-check", 0),
+              ("-clang-vendor-feature=+disableNonDependentMemberExprInCurrentInstantiation", 0),
+              ("-clang-vendor-feature=+enableAggressiveVLAFolding", 0),
+              ("-clang-vendor-feature=+revert09abecef7bbf", 0),
+              ("-clang-vendor-feature=+thisNoAlignAttr", 0),
+              ("-clang-vendor-feature=+thisNoNullAttr", 0),
+              ("-clang-vendor-feature=+disableAtImportPrivateFrameworkInImplementationError", 0),
+              ("-Werror=allocator-wrappers", 0),
+              ("-Wno-error=allocator-wrappers", 0),
+              ("-fno-implicit-modules", 0),
+              ("-fno-implicit-module-maps", 0),
+          ]
+
+          def strip_arg(args, flag, how_many):
+              while flag in args:
+                  idx = args.index(flag)
+                  del args[idx : idx + 1 + how_many]
+
+          def strip_xcc_arg(args, flag, how_many):
+              i = 1
+              while i < len(args):
+                  if args[i] == flag and args[i - 1] == "-Xcc":
+                      del args[i - 1 : i - 1 + 2 * (how_many + 1)]
+                  else:
+                      i += 1
+
+          def find_orig_resource_dir(compiler_path, args):
+              for i, a in enumerate(args):
+                  if a == "-resource-dir" and i + 1 < len(args):
+                      if i == 0 or args[i - 1] != "-Xcc":
+                          return args[i + 1]
+                      if args[i + 1] == "-Xcc" and i + 2 < len(args) and args[i + 2].endswith("/clang"):
+                          return args[i + 2][: -len("/clang")]
+              return os.path.join(os.path.dirname(os.path.dirname(compiler_path)), "lib", "swift")
+
+          cmds = []
+          with open(log_path, encoding="utf-8", errors="replace") as f:
+              for line in f:
+                  line_s = line.strip()
+                  if "swift-frontend" not in line_s or "-frontend" not in line_s:
+                      continue
+                  try:
+                      argv = shlex.split(line_s, comments=False)
+                  except ValueError:
+                      continue
+                  if len(argv) < 3 or not argv[0].endswith("/swift-frontend") or argv[1] != "-frontend":
+                      continue
+                  if argv[2] in ("-scan-dependencies", "-print-target-info", "-emit-supported-features"):
+                      continue
+                  args = list(argv[2:])
+                  for flag, n in UNSUPPORTED_ARGS:
+                      strip_arg(args, flag, n)
+                  for flag, n in UNSUPPORTED_XCC_ARGS:
+                      strip_xcc_arg(args, flag, n)
+                  orig_res = find_orig_resource_dir(argv[0], args)
+                  args = [
+                      resource_dir + a[len(orig_res) :] if a.startswith(orig_res) else a
+                      for a in args
+                  ]
+                  has_res = any(
+                      args[i] == "-resource-dir" and (i == 0 or args[i - 1] != "-Xcc")
+                      for i in range(len(args))
+                  )
+                  if not has_res:
+                      args.extend(["-resource-dir", resource_dir])
+                  cmds.append([extractor] + args)
+
+          print(f"Extracting {len(cmds)} Swift frontend compilation(s) directly via CodeQL extractor...")
+          if not cmds:
+              sys.exit("ERROR: No Sonalign swift-frontend compilations found in swift-build.log")
+          for cmd in cmds:
+              subprocess.run(cmd, check=True)
+          PY
+
+          test -n "$(/usr/bin/find "$CODEQL_EXTRACTOR_SWIFT_TRAP_DIR" -type f -print -quit)"
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
