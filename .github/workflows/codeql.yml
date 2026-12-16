@@ -46,18 +46,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Detect macOS and Xcode toolchain version
-        if: matrix.language == 'swift'
-        id: xcode-env
-        run: echo "key=$(sw_vers -buildVersion)-$(xcodebuild -version | tr '\n ' '_')" >> "$GITHUB_OUTPUT"
-
-      - name: Cache CodeQL macOS tracer copy-root
-        if: matrix.language == 'swift'
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/codeql-copy-root
-          key: ${{ runner.os }}-${{ runner.arch }}-codeql-copy-root-v1-${{ steps.xcode-env.outputs.key }}
-
       - name: Cache SwiftPM dependencies
         if: matrix.language == 'swift'
         uses: actions/cache@v6
@@ -67,23 +55,71 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-codeql-swiftpm-v1-
 
-      - name: Resolve Swift dependencies
-        if: matrix.language == 'swift'
-        run: |
-          mkdir -p "$HOME/.cache/codeql-copy-root"
-          swift package --scratch-path "$RUNNER_TEMP/swift-build" --disable-sandbox resolve
-
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
-      - name: Build Swift package
+      - name: Build and extract Swift package
         if: matrix.language == 'swift'
-        env:
-          SEMMLE_COPY_EXECUTABLES_ROOT: /Users/runner/.cache/codeql-copy-root
-        run: swift build --scratch-path "$RUNNER_TEMP/swift-build" --disable-sandbox --disable-index-store
+        run: |
+          env -u DYLD_INSERT_LIBRARIES -u CODEQL_RUNNER \
+            swift build --scratch-path "$RUNNER_TEMP/swift-build" \
+              --disable-sandbox --disable-index-store \
+              -Xswiftc -v > "$RUNNER_TEMP/swift-build.log" 2>&1 || {
+                cat "$RUNNER_TEMP/swift-build.log"
+                exit 1
+              }
+
+          mkdir -p "$RUNNER_TEMP/codeql-swift"
+          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/codeql-swift/stub.c"
+          printf '#include <unistd.h>\nint main(int c, char **v) { execv(v[1], v + 1); return 1; }\n' > "$RUNNER_TEMP/codeql-swift/launcher.c"
+          env -u DYLD_INSERT_LIBRARIES -u CODEQL_RUNNER clang "$RUNNER_TEMP/codeql-swift/stub.c" -o "$RUNNER_TEMP/codeql-swift/swift-frontend"
+          env -u DYLD_INSERT_LIBRARIES -u CODEQL_RUNNER clang "$RUNNER_TEMP/codeql-swift/launcher.c" -o "$RUNNER_TEMP/codeql-swift/launcher"
+
+          env -u DYLD_INSERT_LIBRARIES python3 - "$RUNNER_TEMP/swift-build.log" "$RUNNER_TEMP/codeql-swift/launcher" "$RUNNER_TEMP/codeql-swift/swift-frontend" << 'PY'
+          import os, shlex, subprocess, sys
+
+          log_path, launcher, stub = sys.argv[1], sys.argv[2], sys.argv[3]
+          runner = os.environ["CODEQL_RUNNER"]
+          traced_env = dict(os.environ)
+          traced_env["DYLD_INSERT_LIBRARIES"] = os.environ["SEMMLE_PRELOAD_libtrace"]
+
+          cmds = []
+          with open(log_path, encoding="utf-8", errors="replace") as f:
+              for line in f:
+                  line_s = line.strip()
+                  if "/swift-frontend -frontend " not in line_s or "/checkouts/" in line_s:
+                      continue
+                  try:
+                      argv = shlex.split(line_s, comments=False)
+                  except ValueError:
+                      continue
+                  if len(argv) < 3 or not argv[0].endswith("/swift-frontend") or argv[1] != "-frontend":
+                      continue
+                  if argv[2] in ("-scan-dependencies", "-print-target-info", "-emit-supported-features"):
+                      continue
+                  real_compiler = argv[0]
+                  usr_dir = os.path.dirname(os.path.dirname(real_compiler))
+                  orig_res = os.path.join(usr_dir, "lib", "swift")
+                  new_args = list(argv[1:])
+                  has_res = any(
+                      new_args[i] == "-resource-dir" and (i == 0 or new_args[i - 1] != "-Xcc")
+                      for i in range(len(new_args))
+                  )
+                  if not has_res:
+                      new_args.extend(["-resource-dir", orig_res])
+                  cmds.append([runner, launcher, stub] + new_args)
+
+          print(f"Replaying {len(cmds)} Swift frontend compilation(s) into CodeQL extractor...")
+          if not cmds:
+              sys.exit("ERROR: No Sonalign swift-frontend compilations found in swift-build.log")
+          for cmd in cmds:
+              subprocess.run(cmd, env=traced_env, check=True)
+          PY
+
+          find "$CODEQL_EXTRACTOR_SWIFT_TRAP_DIR" -type f | grep -q .
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
