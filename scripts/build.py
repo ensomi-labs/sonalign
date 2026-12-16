@@ -17,7 +17,16 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / ".build"
 DIST = BUILD / "dist"
-TARGET = BUILD / "cargo"
+
+
+def cargo_target_dir() -> Path:
+    if configured := os.environ.get("CARGO_TARGET_DIR"):
+        path = Path(configured)
+        return path if path.is_absolute() else ROOT / path
+    return BUILD / "cargo"
+
+
+TARGET = cargo_target_dir()
 APPLE_TARGETS = (
     "aarch64-apple-ios",
     "aarch64-apple-ios-sim",
@@ -30,6 +39,14 @@ APPLE_TARGETS = (
 def run(*args: str, env: dict[str, str] | None = None) -> None:
     print("+ " + " ".join(args), flush=True)
     subprocess.run(args, cwd=ROOT, env=env, check=True)
+
+
+def ensure_targets(*targets: str) -> None:
+    installed = set(
+        subprocess.check_output(["rustup", "target", "list", "--installed"], cwd=ROOT, text=True).splitlines()
+    )
+    if missing := [target for target in targets if target not in installed]:
+        run("rustup", "target", "add", *missing)
 
 
 def reset_directory(path: Path) -> None:
@@ -147,7 +164,7 @@ def host() -> None:
 def apple() -> None:
     if platform.system() != "Darwin":
         raise SystemExit("--apple requires macOS with Xcode installed and selected.")
-    run("rustup", "target", "add", *APPLE_TARGETS)
+    ensure_targets(*APPLE_TARGETS)
     env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET="12.0", IPHONEOS_DEPLOYMENT_TARGET="15.0")
     libraries = {target: static_library(target, env) for target in APPLE_TARGETS}
     staging = BUILD / "apple"
@@ -176,7 +193,7 @@ def apple() -> None:
 
 
 def portable_static(target: str) -> None:
-    run("rustup", "target", "add", target)
+    ensure_targets(target)
     library = static_library(target)
     package = DIST / f"sonalign-{target}-static"
     reset_directory(package)
