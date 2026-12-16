@@ -55,16 +55,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-codeql-swiftpm-v1-
 
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
-        with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
-
-      - name: Build and extract Swift package
+      - name: Build Swift package
         if: matrix.language == 'swift'
         run: |
-          unset DYLD_INSERT_LIBRARIES CODEQL_RUNNER
           swift build --scratch-path "$RUNNER_TEMP/swift-build" \
             --disable-sandbox --disable-index-store \
             -Xswiftc -v > "$RUNNER_TEMP/swift-build.log" 2>&1 || {
@@ -72,7 +65,21 @@ jobs:
               exit 1
             }
 
-          python3 - "$RUNNER_TEMP/swift-build.log" << 'PY'
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Extract Swift compilation units
+        if: matrix.language == 'swift'
+        shell: /bin/bash --noprofile --norc -eo pipefail {0}
+        env:
+          DYLD_INSERT_LIBRARIES: ""
+          SEMMLE_PRELOAD_libtrace: ""
+          CODEQL_RUNNER: ""
+        run: |
+          /usr/bin/python3 - "$RUNNER_TEMP/swift-build.log" << 'PY'
           import os, shlex, subprocess, sys
 
           log_path = sys.argv[1]
@@ -167,7 +174,7 @@ jobs:
               subprocess.run(cmd, check=True)
           PY
 
-          find "$CODEQL_EXTRACTOR_SWIFT_TRAP_DIR" -type f | grep -q .
+          /usr/bin/find "$CODEQL_EXTRACTOR_SWIFT_TRAP_DIR" -type f | /usr/bin/grep -q .
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
