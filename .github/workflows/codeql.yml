@@ -80,7 +80,6 @@ jobs:
           CODEQL_RUNNER: ""
         run: |
           /usr/bin/python3 - "$RUNNER_TEMP/swift-build.log" << 'PY'
-          from concurrent.futures import ThreadPoolExecutor
           import os, shlex, subprocess, sys
 
           log_path = sys.argv[1]
@@ -171,15 +170,8 @@ jobs:
           print(f"Extracting {len(cmds)} Swift frontend compilation(s) directly via CodeQL extractor...")
           if not cmds:
               sys.exit("ERROR: No Sonalign swift-frontend compilations found in swift-build.log")
-          emit_cmds = [c for c in cmds if "-emit-module" in c and "-c" not in c]
-          compile_cmds = [c for c in cmds if not ("-emit-module" in c and "-c" not in c)]
-          for cmd in emit_cmds:
+          for cmd in cmds:
               subprocess.run(cmd, check=True)
-          if compile_cmds:
-              workers = min(len(compile_cmds), os.cpu_count() or 3)
-              with ThreadPoolExecutor(max_workers=workers) as pool:
-                  for fut in [pool.submit(subprocess.run, cmd, check=True) for cmd in compile_cmds]:
-                      fut.result()
           PY
 
           test -n "$(/usr/bin/find "$CODEQL_EXTRACTOR_SWIFT_TRAP_DIR" -type f -print -quit)"
