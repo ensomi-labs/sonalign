@@ -60,7 +60,7 @@ jobs:
         run: |
           swift build --scratch-path "$RUNNER_TEMP/swift-build" \
             --disable-sandbox --disable-index-store \
-            -Xswiftc -v > "$RUNNER_TEMP/swift-build.log" 2>&1 || {
+            -v -Xswiftc -v > "$RUNNER_TEMP/swift-build.log" 2>&1 || {
               cat "$RUNNER_TEMP/swift-build.log"
               exit 1
             }
@@ -139,7 +139,7 @@ jobs:
           with open(log_path, encoding="utf-8", errors="replace") as f:
               for line in f:
                   line_s = line.strip()
-                  if "/swift-frontend -frontend " not in line_s or "/checkouts/" in line_s:
+                  if "swift-frontend" not in line_s or "-frontend" not in line_s or "/checkouts/" in line_s:
                       continue
                   try:
                       argv = shlex.split(line_s, comments=False)
