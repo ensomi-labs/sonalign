@@ -139,7 +139,7 @@ jobs:
           with open(log_path, encoding="utf-8", errors="replace") as f:
               for line in f:
                   line_s = line.strip()
-                  if "swift-frontend" not in line_s or "-frontend" not in line_s or "/checkouts/" in line_s:
+                  if "swift-frontend" not in line_s or "-frontend" not in line_s:
                       continue
                   try:
                       argv = shlex.split(line_s, comments=False)
@@ -174,7 +174,7 @@ jobs:
               subprocess.run(cmd, check=True)
           PY
 
-          /usr/bin/find "$CODEQL_EXTRACTOR_SWIFT_TRAP_DIR" -type f | /usr/bin/grep -q .
+          test -n "$(/usr/bin/find "$CODEQL_EXTRACTOR_SWIFT_TRAP_DIR" -type f -print -quit)"
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
